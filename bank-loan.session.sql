@@ -73,3 +73,12 @@ ORDER BY defaulted_rate DESC;
 -- Phase 3: Financial Risk Analysis
 -- This is probably the most important phase of your project because you have already created several financial features using Python.
 -- Q8. Does higher EMI burden correspond to higher default rates?
+SELECT emi_burden_band , 
+COUNT(DISTINCT loan_id) AS total_loans,
+SUM(default_flag) AS defaulted_total_loans,
+ROUND(AVG(emi_to_income_pct)*100,2) AS emi_burden_band_percentage,
+ROUND(AVG(default_flag)*100,2) AS default_rate,
+SUM(principal_inr) AS total_loans_amount
+FROM loan_analysis 
+GROUP BY emi_burden_band
+ ORDER BY default_rate DESC;
