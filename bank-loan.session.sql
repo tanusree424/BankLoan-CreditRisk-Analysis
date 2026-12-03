@@ -3,6 +3,7 @@ USE bank_loan_db;
 SELECT COUNT(*) AS total_loan FROM loan_analysis;
 SELECT * FROM loan_analysis LIMIT 50;
 SELECT * FROM customers LIMIT 50;
+SELECT * FROM applications LIMIT 50;
 -- 1 .First validate that loan_analysis contbains one row per loan and valid default flags
 SELECT COUNT(*) AS total_rows ,
 COUNT(DISTINCT loan_id) AS unique_loans ,
@@ -82,3 +83,130 @@ SUM(principal_inr) AS total_loans_amount
 FROM loan_analysis 
 GROUP BY emi_burden_band
  ORDER BY default_rate DESC;
+
+-- Q9. Does the loan-to-income ratio affect default rates?
+WITH  loan_risk AS (
+    SELECT loan_id , default_flag , 
+    CASE WHEN loan_to_income_ratio IS NULL THEN "Unknown"
+    WHEN loan_to_income_ratio < 0.5 
+    THEN 'Low'
+    WHEN  loan_to_income_ratio < 1 
+    THEN 'Medium'
+    WHEN  loan_to_income_ratio < 2 
+    THEN 'High'
+    ELSE 
+    'Very High'
+    END AS  loan_income_band
+    FROM loan_analysis
+)
+SELECT loan_income_band , 
+COUNT(*) AS total_loans, 
+SUM(default_flag) AS total_defaulted_loan,
+ROUND(AVG(default_flag)*100,2) AS default_rate
+FROM loan_risk GROUP BY loan_income_band 
+ORDER BY default_rate DESC;
+
+-- Q10. Does existing debt burden increase default risk?
+WITH debt_analysis AS (SELECT loan_id, default_flag ,
+CASE WHEN debt_stock_to_income_ratio IS  NULL THEN  'Unknown'
+WHEN debt_stock_to_income_ratio < 0.25 THEN 'low Debt'
+WHEN debt_stock_to_income_ratio < 0.50 THEN 'Moderate Debt'
+WHEN debt_stock_to_income_ratio < 1 THEN 'High Debt'
+ELSE 'Very High Debt'
+END AS Debt_band
+FROM loan_analysis)
+SELECT Debt_band , 
+COUNT(DISTINCT loan_id) AS total_loans,
+SUM(default_flag) AS total_defaulted_loans,
+ROUND(AVG(default_flag)*100,2) AS default_rate
+FROM debt_analysis GROUP BY Debt_band ORDER BY default_rate DESC;
+
+-- Phase 4: Loan Characteristics Analysis
+-- Q11. Which loan purpose has the highest default rate?
+SELECT a.loan_purpose , 
+ COUNT(DISTINCT l.loan_id) , 
+ SUM(l.default_flag) AS total_defaulted_loan,
+ ROUND(AVG(l.default_flag)*100 ,2) AS default_rate,
+ SUM(l.principal_inr) AS total_loan_amount
+  
+ FROM loan_analysis l 
+ LEFT JOIN applications a
+ ON l.application_id = a.application_id 
+ GROUP BY a.loan_purpose ORDER BY default_rate DESC; 
+
+-- Q12. Which loan amount segment is riskier?
+SELECT loan_segment , COUNT(*) AS total_loans ,
+SUM(default_flag) AS total_defaulted_loan,
+ROUND(AVG(default_flag)*100,2) AS  default_rate
+FROM loan_analysis
+GROUP BY loan_segment ORDER BY default_rate DESC;
+
+-- Q.13 Does a longer loan term correspond to higher default rates?
+SELECT term_months ,
+SUM(default_flag) AS total_defaulted_loan,
+ROUND(AVG(default_flag)*100,2) AS default_rate
+FROM loan_analysis GROUP BY term_months ORDER BY term_months;
+
+-- Q14. Do loans with unusually high or low interest rates default more frequently?
+SELECT interest_rate_outlier_flag , default_flag,
+SUM(default_flag) AS total_defaulted_loans,
+ROUND(AVG(default_flag)*100,2) AS  default_rate
+ FROM loan_analysis
+  GROUP BY interest_rate_outlier_flag
+  ORDER BY default_flag DESC;
+
+-- Phase 5: Repayment Behavior Analysis
+-- Q15. What is the relationship between late payments and loan default?
+
+SELECT repayment_delinquency_band ,
+COUNT(DISTINCT loan_id) AS total_loans,
+ SUM(default_flag) AS total_loan_default_amount,
+ ROUND(AVG(default_flag)*100 , 2) AS default_rate
+  FROM loan_analysis GROUP BY repayment_delinquency_band
+  ORDER BY default_rate DESC; 
+
+-- How does collection performance differ between defaulted and non-defaulted loans?
+SELECT default_flag ,
+ COUNT(DISTINCT loan_id) AS total_loan_amount,
+ SUM(total_scheduled_amount_inr) AS total_scheduled_amount,
+ SUM(total_paid_amount) AS total_paid_amount,
+ ROUND
+ (SUM(total_paid_amount) *100.0 /
+  NULLIF(SUM(total_scheduled_amount_inr),0))
+  AS collection_ratio 
+ FROM loan_analysis GROUP BY default_flag;
+
+
+-- -- Phase 6: Advanced Combined Risk Analysis
+-- Q17. Which combination of credit score and EMI burden has the highest default rate?
+
+SELECT c.credit_score_band ,
+l.emi_burden_band , COUNT(*) AS total_loan,
+SUM(l.default_flag) AS total_defaulted_loan,
+ROUND(AVG(l.default_flag)*100,2) AS default_rate
+FROM loan_analysis l 
+LEFT JOIN customers c ON l.customer_id = c.customer_id
+GROUP BY c.credit_score_band, l.emi_burden_band
+HAVING COUNT(*) >= 30 ORDER BY default_rate DESC;
+
+-- Q18. How much riskier is each customer segment compared with the overall portfolio?
+WITH overall_defaulted AS( SELECT AVG(default_flag)
+ AS overall_default_loan 
+ FROM loan_analysis),
+segment_risk_analysis AS(SELECT c.credit_score_band ,
+ default_flag , 
+COUNT(DISTINCT loan_id) AS total_loans,
+SUM(l.default_flag) AS segment_risk_defaulted_loan,
+AVG(l.default_flag) AS segment_risk_default_loan_rate
+ FROM loan_analysis l LEFT JOIN customers c ON l.customer_id =c.customer_id GROUP BY c.credit_score_band )
+
+SELECT s.credit_score_band,  s.total_loans,
+ s.segment_risk_defaulted_loan,
+
+ROUND(s.segment_risk_default_loan_rate *100 ,2 ) AS segment_risk_default_percentage,
+ROUND(o.overall_default_loan *100 ,2) AS overall_defaulted_percentage,
+ROUND(s.segment_risk_default_loan_rate /
+ NULLIF(o.overall_default_loan,0),2)
+  AS risk_lift
+  FROM segment_risk_analysis s
+   CROSS JOIN overall_defaulted o  ORDER BY risk_lift DESC;
