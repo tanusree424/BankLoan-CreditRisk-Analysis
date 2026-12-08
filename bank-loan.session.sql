@@ -210,3 +210,7 @@ ROUND(s.segment_risk_default_loan_rate /
   AS risk_lift
   FROM segment_risk_analysis s
    CROSS JOIN overall_defaulted o  ORDER BY risk_lift DESC;
+
+-- Q19. Total loan Applications
+SELECT COUNT(DISTINCT application_id) 
+AS total_loan_application  FROM applications;
