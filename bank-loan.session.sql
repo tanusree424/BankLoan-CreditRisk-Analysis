@@ -214,3 +214,15 @@ ROUND(s.segment_risk_default_loan_rate /
 -- Q19. Total loan Applications
 SELECT COUNT(DISTINCT application_id) 
 AS total_loan_application  FROM applications;
+
+SELECT
+    COUNT(*) AS total_rows,
+    COUNT(DISTINCT loan_id) AS unique_loans,
+    SUM(scheduled_amount) AS scheduled_amount,
+    SUM(total_paid_amount) AS collected_amount,
+    ROUND(
+        SUM(total_paid_amount) /
+        NULLIF(SUM(total_scheduled_amount), 0) * 100,
+        2
+    ) AS collection_rate
+FROM repayment_performance;
